@@ -1,22 +1,13 @@
 import axios from 'axios'
 import type { NextApiRequest, NextApiResponse } from 'next'
 
-import { encodePath, getAccessToken, getAuthTokenPath } from '.'
+import { checkAuthRoute, encodePath, getAccessToken, getAuthTokenPath } from '.'
 import apiConfig from '../../../config/api.config'
 import siteConfig from '../../../config/site.config'
+import { verifyUploadSession } from '../../utils/uploadAuth'
 
 const SAFE_ITEM_ID = /^[a-zA-Z0-9!_-]+$/
 
-/**
- * Sanitize the search query
- *
- * @param query User search query, which may contain special characters
- * @returns Sanitised query string, which:
- * - encodes the '<' and '>' characters,
- * - replaces '?' and '/' characters with ' ',
- * - replaces ''' with ''''
- * Reference: https://stackoverflow.com/questions/41491222/single-quote-escaping-in-microsoft-graph.
- */
 function sanitiseQuery(query: string): string {
   const sanitisedQuery = query
     .replace(/'/g, "''")
@@ -35,7 +26,7 @@ function safeDecode(value: string): string {
   }
 }
 
-function isUnderProtectedRoute(parentPath: string, itemName: string): boolean {
+function getItemRelativePath(parentPath: string, itemName: string): string {
   const decodedParent = safeDecode(parentPath)
   const markerIdx = decodedParent.toLowerCase().indexOf('/root:')
   const relParent = markerIdx >= 0 ? decodedParent.slice(markerIdx + '/root:'.length) : decodedParent
@@ -44,8 +35,25 @@ function isUnderProtectedRoute(parentPath: string, itemName: string): boolean {
     baseDir && relParent.toLowerCase().startsWith(baseDir.toLowerCase())
       ? relParent.slice(baseDir.length)
       : relParent
-  const fullRelPath = `${stripped}/${safeDecode(itemName)}`.replace(/\/+/g, '/')
-  return getAuthTokenPath(fullRelPath) !== ''
+  return `${stripped}/${safeDecode(itemName)}`.replace(/\/+/g, '/')
+}
+
+function parseTokenMap(header: unknown): Record<string, string> {
+  if (typeof header !== 'string' || !header.trim()) return {}
+  try {
+    const parsed = JSON.parse(header)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const out: Record<string, string> = {}
+    Object.keys(parsed).forEach(k => {
+      if (typeof parsed[k] === 'string') {
+        const normalizedKey = k.toLowerCase().replace(/\/$/, '') + '/.password'
+        out[normalizedKey] = parsed[k]
+      }
+    })
+    return out
+  } catch {
+    return {}
+  }
 }
 
 interface SearchItem {
@@ -65,7 +73,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const { q: searchQuery = '' } = req.query
 
-  // Avoid caching search results that depend on protected-route filtering
+  // Never cache search results since visibility depends on caller auth state
   res.setHeader('Cache-Control', 'no-store')
 
   if (typeof searchQuery !== 'string' || !searchQuery.trim()) {
@@ -73,7 +81,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return
   }
 
-  // Construct Microsoft Graph Search API URL, and perform search only under the base directory
+  const isAdmin = verifyUploadSession(req).authenticated
+  const tokenMap = parseTokenMap(req.headers['od-protected-tokens'])
+  const authResultCache: Record<string, Promise<boolean>> = {}
+
+  const canAccessProtectedPath = (relPath: string, authTokenPath: string): Promise<boolean> => {
+    if (isAdmin) return Promise.resolve(true)
+    const token = tokenMap[authTokenPath]
+    if (!token) return Promise.resolve(false)
+    if (!authResultCache[authTokenPath]) {
+      authResultCache[authTokenPath] = checkAuthRoute(relPath, accessToken, token)
+        .then(r => r.code === 200)
+        .catch(() => false)
+    }
+    return authResultCache[authTokenPath]
+  }
+
   const searchRootPath = encodePath('/')
   const encodedPath = searchRootPath === '' ? searchRootPath : searchRootPath + ':'
   const searchApi = `${apiConfig.driveApi}/root${encodedPath}/search(q='${sanitiseQuery(searchQuery)}')`
@@ -89,8 +112,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const rawItems: SearchItem[] = Array.isArray(data.value) ? data.value : []
 
-    // SharePoint / OneDrive for Business omits parentReference.path in /search responses.
-    // Resolve missing paths server-side and FAIL CLOSED if a path cannot be verified.
     const checked = await Promise.all(
       rawItems.map(async item => {
         if (typeof item?.name !== 'string' || item.name.toLowerCase() === '.password') {
@@ -113,18 +134,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
               item.parentReference = { ...item.parentReference, ...meta.parentReference }
             }
           } catch {
-            // Fail closed when parent path cannot be resolved
-            return null
+            return isAdmin ? item : null
           }
         }
 
-        // Fail closed if path is still missing
         if (!parentPath) {
-          return null
+          return isAdmin ? item : null
         }
 
-        if (isUnderProtectedRoute(parentPath, item.name)) {
-          return null
+        const relPath = getItemRelativePath(parentPath, item.name)
+        const authTokenPath = getAuthTokenPath(relPath)
+        if (authTokenPath !== '') {
+          const allowed = await canAccessProtectedPath(relPath, authTokenPath)
+          if (!allowed) return null
         }
 
         return item

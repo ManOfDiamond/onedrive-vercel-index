@@ -16,6 +16,7 @@ import { LoadingIcon } from './Loading'
 import { getFileIcon } from '../utils/getFileIcon'
 import { fetcher } from '../utils/fetchWithSWR'
 import siteConfig from '../../config/site.config'
+import { getStoredToken } from '../utils/protectedRouteHandler'
 
 /**
  * Extract the searched item's path in field 'parentReference' and convert it to the
@@ -47,7 +48,20 @@ function mapAbsolutePath(path: string): string {
 function useDriveItemSearch() {
   const [query, setQuery] = useState('')
   const searchDriveItem = async (q: string) => {
-    const { data } = await axios.get<OdSearchResult>(`/api/search/?q=${q}`)
+    const tokenMap: Record<string, string> = {}
+    siteConfig.protectedRoutes.forEach(r => {
+      if (!r) return
+      const encodedRoute = r
+        .split('/')
+        .map(p => encodeURIComponent(p))
+        .join('/')
+      const tok = getStoredToken(encodedRoute)
+      if (tok) tokenMap[r] = tok
+    })
+
+    const { data } = await axios.get<OdSearchResult>(`/api/search/?q=${encodeURIComponent(q)}`, {
+      headers: Object.keys(tokenMap).length > 0 ? { 'od-protected-tokens': JSON.stringify(tokenMap) } : undefined,
+    })
 
     // Map parentReference to the absolute path of the search result
     data.map(item => {
