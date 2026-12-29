@@ -42,8 +42,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   const cleanPath = pathPosix.resolve('/', pathPosix.normalize(path))
 
+  // Never serve .password files
+  if (pathPosix.basename(cleanPath).toLowerCase() === '.password') {
+    res.status(404).json({ error: 'File not found.' })
+    return
+  }
+
   // Handle protected routes authentication
-  const odTokenHeader = (req.headers['od-protected-token'] as string) ?? odpt
+  const odTokenHeader = (typeof req.headers['od-protected-token'] === 'string' ? req.headers['od-protected-token'] : '') || (typeof odpt === 'string' ? odpt : '')
 
   const { code, message } = await checkAuthRoute(cleanPath, accessToken, odTokenHeader)
   // Status code other than 200 means user has not authenticated yet
@@ -75,7 +81,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const { headers, data: stream } = await axios.get(data['@microsoft.graph.downloadUrl'] as string, {
           responseType: 'stream',
         })
-        headers['Cache-Control'] = cacheControlHeader
+        headers['Cache-Control'] = message !== '' ? 'no-store' : cacheControlHeader
+        headers['X-Content-Type-Options'] = 'nosniff'
         // Send data stream as response
         res.writeHead(200, headers as AxiosResponseHeaders)
         stream.pipe(res)

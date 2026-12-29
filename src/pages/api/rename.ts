@@ -3,7 +3,7 @@ import axios from 'axios'
 
 import apiConfig from '../../../config/api.config'
 import { getAccessToken } from './index'
-import { getUploadAuthConfig, verifyUploadSession } from '../../utils/uploadAuth'
+import { getUploadAuthConfig, isSameOrigin, verifyUploadSession } from '../../utils/uploadAuth'
 
 const INVALID_NAME_REGEX = /[<>:"/\\|?*\x00-\x1f]/
 
@@ -25,6 +25,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return
   }
 
+  if (!isSameOrigin(req)) {
+    res.status(403).json({ error: 'Cross-site request blocked.' })
+    return
+  }
+
   const { configured } = getUploadAuthConfig()
   if (!configured) {
     res.status(503).json({
@@ -40,7 +45,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   const { itemId, newName } = req.body || {}
-  if (typeof itemId !== 'string' || !itemId.trim()) {
+  if (typeof itemId !== 'string' || !/^[a-zA-Z0-9!_-]+$/.test(itemId.trim())) {
     res.status(400).json({ error: 'Invalid item ID.' })
     return
   }

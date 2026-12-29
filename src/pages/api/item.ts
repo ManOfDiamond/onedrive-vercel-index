@@ -1,36 +1,64 @@
 import axios from 'axios'
 import type { NextApiRequest, NextApiResponse } from 'next'
 
-import { getAccessToken } from '.'
+import { getAccessToken, getAuthTokenPath } from '.'
 import apiConfig from '../../../config/api.config'
+import siteConfig from '../../../config/site.config'
+
+const SAFE_ITEM_ID = /^[a-zA-Z0-9!_-]+$/
+
+function isUnderProtectedRoute(parentPath: string, itemName: string): boolean {
+  const marker = '/root:'
+  const idx = parentPath.indexOf(marker)
+  const relParent = idx >= 0 ? parentPath.slice(idx + marker.length) : parentPath
+  const baseDir = (siteConfig.baseDirectory || '/').replace(/\/$/, '')
+  const stripped =
+    baseDir && relParent.toLowerCase().startsWith(baseDir.toLowerCase())
+      ? relParent.slice(baseDir.length)
+      : relParent
+  const fullRelPath = `${stripped}/${itemName}`.replace(/\/+/g, '/')
+  return getAuthTokenPath(fullRelPath) !== ''
+}
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  // Get access token from storage
   const accessToken = await getAccessToken()
+  if (!accessToken) {
+    res.status(403).json({ error: 'No access token.' })
+    return
+  }
 
-  // Get item details (specifically, its path) by its unique ID in OneDrive
   const { id = '' } = req.query
 
-  // Set edge function caching for faster load times, check docs:
-  // https://vercel.com/docs/concepts/functions/edge-caching
   res.setHeader('Cache-Control', apiConfig.cacheControlHeader)
 
-  if (typeof id === 'string') {
-    const itemApi = `${apiConfig.driveApi}/items/${id}`
-
-    try {
-      const { data } = await axios.get(itemApi, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-        params: {
-          select: 'id,name,parentReference',
-        },
-      })
-      res.status(200).json(data)
-    } catch (error: any) {
-      res.status(error?.response?.status ?? 500).json({ error: error?.response?.data ?? 'Internal server error.' })
-    }
-  } else {
+  if (typeof id !== 'string' || !SAFE_ITEM_ID.test(id)) {
     res.status(400).json({ error: 'Invalid driveItem ID.' })
+    return
   }
-  return
+
+  const itemApi = `${apiConfig.driveApi}/items/${encodeURIComponent(id)}`
+
+  try {
+    const { data } = await axios.get(itemApi, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      params: {
+        select: 'id,name,parentReference',
+      },
+    })
+
+    if (typeof data?.name === 'string' && data.name.toLowerCase() === '.password') {
+      res.status(404).json({ error: 'Item not found.' })
+      return
+    }
+
+    const parentPath = typeof data?.parentReference?.path === 'string' ? data.parentReference.path : ''
+    if (parentPath && typeof data?.name === 'string' && isUnderProtectedRoute(parentPath, data.name)) {
+      res.status(403).json({ error: 'Access denied.' })
+      return
+    }
+
+    res.status(200).json(data)
+  } catch (error: any) {
+    res.status(error?.response?.status ?? 500).json({ error: 'Failed to fetch item.' })
+  }
 }

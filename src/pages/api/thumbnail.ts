@@ -39,6 +39,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   const cleanPath = pathPosix.resolve('/', pathPosix.normalize(path))
 
+  if (pathPosix.basename(cleanPath).toLowerCase() === '.password') {
+    res.status(404).json({ error: 'File not found.' })
+    return
+  }
+
   const { code, message } = await checkAuthRoute(cleanPath, accessToken, odpt as string)
   // Status code other than 200 means user has not authenticated yet
   if (code !== 200) {
@@ -69,7 +74,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       res.status(400).json({ error: "The item doesn't have a valid thumbnail." })
     }
   } catch (error: any) {
-    res.status(error?.response?.status).json({ error: error?.response?.data ?? 'Internal server error.' })
+    res.status(error?.response?.status ?? 500).json({ error: 'Failed to fetch thumbnail.' })
   }
   return
 }

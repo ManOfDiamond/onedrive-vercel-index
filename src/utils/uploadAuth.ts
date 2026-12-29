@@ -33,8 +33,24 @@ export function safeEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB)
 }
 
+function deriveSigningKey(secret: string): Buffer {
+  return crypto.createHash('sha256').update(secret, 'utf8').digest()
+}
+
 function signPayload(encodedPayload: string, secret: string): string {
-  return crypto.createHmac('sha256', secret).update(encodedPayload).digest('base64url')
+  return crypto.createHmac('sha256', deriveSigningKey(secret)).update(encodedPayload).digest('base64url')
+}
+
+export function isSameOrigin(req: NextApiRequest): boolean {
+  const origin = req.headers.origin
+  if (!origin) return true // Non-browser clients / same-origin requests omitting Origin
+  const host = req.headers['x-forwarded-host'] || req.headers.host
+  if (!host || typeof host !== 'string') return false
+  try {
+    return new URL(origin).host === host.split(',')[0].trim()
+  } catch {
+    return false
+  }
 }
 
 export function createSessionToken(username: string, secret: string): string {
@@ -101,7 +117,7 @@ export function setSessionCookie(res: NextApiResponse, token: string): void {
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
     'Path=/',
     'HttpOnly',
-    'SameSite=Lax',
+    'SameSite=Strict',
     `Max-Age=${SESSION_MAX_AGE_SECONDS}`,
   ]
   if (isProd) {
@@ -112,7 +128,7 @@ export function setSessionCookie(res: NextApiResponse, token: string): void {
 
 export function clearSessionCookie(res: NextApiResponse): void {
   const isProd = process.env.NODE_ENV === 'production'
-  const cookieParts = [`${SESSION_COOKIE_NAME}=`, 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0']
+  const cookieParts = [`${SESSION_COOKIE_NAME}=`, 'Path=/', 'HttpOnly', 'SameSite=Strict', 'Max-Age=0']
   if (isProd) {
     cookieParts.push('Secure')
   }

@@ -1,7 +1,7 @@
 import axios from 'axios'
 import type { NextApiRequest, NextApiResponse } from 'next'
 
-import { encodePath, getAccessToken } from '.'
+import { encodePath, getAccessToken, getAuthTokenPath } from '.'
 import apiConfig from '../../../config/api.config'
 import siteConfig from '../../../config/site.config'
 
@@ -28,6 +28,10 @@ function sanitiseQuery(query: string): string {
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   // Get access token from storage
   const accessToken = await getAccessToken()
+  if (!accessToken) {
+    res.status(403).json({ error: 'No access token.' })
+    return
+  }
 
   // Query parameter from request
   const { q: searchQuery = '' } = req.query
@@ -51,10 +55,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           top: siteConfig.maxItems,
         },
       })
+      const baseDir = (siteConfig.baseDirectory || '/').replace(/\/$/, '')
       const filtered = Array.isArray(data.value)
-        ? data.value.filter(
-            (item: { name?: string }) => typeof item?.name !== 'string' || item.name.toLowerCase() !== '.password'
-          )
+        ? data.value.filter((item: { name?: string; parentReference?: { path?: string } }) => {
+            if (typeof item?.name !== 'string') return false
+            if (item.name.toLowerCase() === '.password') return false
+            const parentPath = item.parentReference?.path || ''
+            const marker = '/root:'
+            const idx = parentPath.indexOf(marker)
+            const relParent = idx >= 0 ? parentPath.slice(idx + marker.length) : parentPath
+            const stripped =
+              baseDir && relParent.toLowerCase().startsWith(baseDir.toLowerCase())
+                ? relParent.slice(baseDir.length)
+                : relParent
+            const fullRelPath = `${stripped}/${item.name}`.replace(/\/+/g, '/')
+            return getAuthTokenPath(fullRelPath) === ''
+          })
         : []
       res.status(200).json(filtered)
     } catch (error: any) {

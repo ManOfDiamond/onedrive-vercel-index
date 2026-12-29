@@ -4,7 +4,7 @@ import axios from 'axios'
 
 import apiConfig from '../../../config/api.config'
 import { encodePath, getAccessToken } from './index'
-import { getUploadAuthConfig, verifyUploadSession } from '../../utils/uploadAuth'
+import { getUploadAuthConfig, isSameOrigin, verifyUploadSession } from '../../utils/uploadAuth'
 
 const ALLOWED_CONFLICT_BEHAVIORS = ['rename', 'replace', 'fail']
 const INVALID_NAME_REGEX = /[<>:"/\\|?*\x00-\x1f]/
@@ -35,6 +35,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST')
     res.status(405).json({ error: 'Method not allowed.' })
+    return
+  }
+
+  if (!isSameOrigin(req)) {
+    res.status(403).json({ error: 'Cross-site request blocked.' })
     return
   }
 

@@ -158,8 +158,16 @@ export async function checkAuthRoute(
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  // If method is POST, then the API is called by the client to store acquired tokens
+  // If method is POST, then the API is called by the client to store acquired tokens.
+  // Only allow during initial OAuth setup (no refresh token stored yet) or by an authenticated admin.
   if (req.method === 'POST') {
+    const existingTokens = await getOdAuthTokens()
+    const hasExistingToken = typeof existingTokens.refreshToken === 'string' && existingTokens.refreshToken.length > 0
+    if (hasExistingToken && !verifyUploadSession(req).authenticated) {
+      res.status(401).json({ error: 'Authentication required to overwrite stored OAuth tokens.' })
+      return
+    }
+
     const { obfuscatedAccessToken, accessTokenExpiry, obfuscatedRefreshToken } = req.body
     const accessToken = revealObfuscatedToken(obfuscatedAccessToken)
     const refreshToken = revealObfuscatedToken(obfuscatedRefreshToken)
@@ -305,7 +313,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     res.status(200).json({ file: identityData })
     return
   } catch (error: any) {
-    res.status(error?.response?.code ?? 500).json({ error: error?.response?.data ?? 'Internal server error.' })
+    res.status(error?.response?.status ?? 500).json({ error: 'Failed to fetch from OneDrive API.' })
     return
   }
 }
