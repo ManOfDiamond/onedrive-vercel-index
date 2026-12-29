@@ -378,13 +378,58 @@ const FileListing: FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
             checkAdminStatus()
           }}
           currentPath={path}
-          onUploaded={() => setCacheBust(Date.now())}
+          onUploaded={items => {
+            if (!items || items.length === 0) {
+              setCacheBust(Date.now())
+              return
+            }
+            mutate(
+              pages => {
+                if (!pages || pages.length === 0) return pages
+                const incomingById: Record<string, OdFolderChildren> = {}
+                items.forEach(it => {
+                  incomingById[it.id] = it
+                })
+                const matchedIds: Record<string, boolean> = {}
+                const updatedPages = pages.map(page => {
+                  if (!page?.folder?.value) return page
+                  return {
+                    ...page,
+                    folder: {
+                      ...page.folder,
+                      value: page.folder.value.map((child: OdFolderChildren) => {
+                        const replacement = incomingById[child.id]
+                        if (replacement) {
+                          matchedIds[child.id] = true
+                          return { ...child, ...replacement }
+                        }
+                        return child
+                      }),
+                    },
+                  }
+                })
+
+                const newItems = items.filter(it => !matchedIds[it.id])
+                if (newItems.length > 0 && updatedPages[0]?.folder?.value) {
+                  updatedPages[0] = {
+                    ...updatedPages[0],
+                    folder: {
+                      ...updatedPages[0].folder,
+                      value: [...newItems, ...updatedPages[0].folder.value],
+                    },
+                  }
+                }
+                return updatedPages
+              },
+              { revalidate: false }
+            )
+          }}
         />
 
         <RenameModal
           item={renameItem}
           onClose={() => setRenameItem(null)}
-          onRenamed={(itemId, newName) => {
+          onRenamed={(itemId, newName, updatedItem) => {
             mutate(
               pages => {
                 if (!pages) return pages
@@ -395,7 +440,14 @@ const FileListing: FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
                     folder: {
                       ...page.folder,
                       value: page.folder.value.map((child: OdFolderChildren) =>
-                        child.id === itemId ? { ...child, name: newName } : child
+                        child.id === itemId
+                          ? {
+                              ...child,
+                              name: newName,
+                              lastModifiedDateTime:
+                                updatedItem?.lastModifiedDateTime || child.lastModifiedDateTime,
+                            }
+                          : child
                       ),
                     },
                   }
@@ -403,7 +455,6 @@ const FileListing: FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
               },
               { revalidate: false }
             )
-            setCacheBust(Date.now())
           }}
         />
 

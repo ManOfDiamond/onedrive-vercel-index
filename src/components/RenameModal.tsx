@@ -8,7 +8,7 @@ import toast from 'react-hot-toast'
 interface RenameModalProps {
   item: OdFolderChildren | null
   onClose: () => void
-  onRenamed: (itemId: string, newName: string) => void
+  onRenamed: (itemId: string, newName: string, updatedItem?: Partial<OdFolderChildren>) => void
 }
 
 const RenameModal: FC<RenameModalProps> = ({ item, onClose, onRenamed }) => {
@@ -57,12 +57,12 @@ const RenameModal: FC<RenameModalProps> = ({ item, onClose, onRenamed }) => {
     setLoading(true)
     setError('')
     try {
-      await axios.post('/api/rename', {
+      const { data } = await axios.post('/api/rename', {
         itemId: item.id,
         newName: trimmed,
       })
       toast.success(`Renamed to "${trimmed}"`)
-      onRenamed(item.id, trimmed)
+      onRenamed(item.id, trimmed, data?.item)
       onClose()
     } catch (err: any) {
       const msg = err?.response?.data?.error || 'Failed to rename item.'

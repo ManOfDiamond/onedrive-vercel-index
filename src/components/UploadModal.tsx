@@ -1,3 +1,4 @@
+import type { OdFolderChildren } from '../types'
 import { Dialog, Transition } from '@headlessui/react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import axios from 'axios'
@@ -19,7 +20,7 @@ interface UploadModalProps {
   isOpen: boolean
   onClose: () => void
   currentPath: string
-  onUploaded?: () => void
+  onUploaded?: (items?: OdFolderChildren[]) => void
 }
 
 const formatBytes = (bytes: number): string => {
@@ -136,7 +137,7 @@ const UploadModal: FC<UploadModalProps> = ({ isOpen, onClose, currentPath, onUpl
     setQueue(prev => prev.filter(item => item.id !== id))
   }
 
-  const uploadSingleFile = async (item: UploadItem) => {
+  const uploadSingleFile = async (item: UploadItem): Promise<OdFolderChildren | null> => {
     setQueue(prev => prev.map(q => (q.id === item.id ? { ...q, status: 'uploading', progress: 0, error: undefined } : q)))
 
     try {
@@ -156,6 +157,7 @@ const UploadModal: FC<UploadModalProps> = ({ isOpen, onClose, currentPath, onUpl
       }
 
       let offset = 0
+      let uploadedItem: OdFolderChildren | null = null
       while (offset < totalSize) {
         const end = Math.min(offset + CHUNK_SIZE, totalSize)
         const chunk = item.file.slice(offset, end)
@@ -174,20 +176,40 @@ const UploadModal: FC<UploadModalProps> = ({ isOpen, onClose, currentPath, onUpl
           throw new Error(`Upload failed (${resp.status}): ${text.slice(0, 120)}`)
         }
 
+        if (resp.status === 200 || resp.status === 201) {
+          try {
+            const meta = await resp.json()
+            if (meta && meta.id && meta.name) {
+              uploadedItem = {
+                id: meta.id,
+                name: meta.name,
+                size: meta.size ?? totalSize,
+                lastModifiedDateTime: meta.lastModifiedDateTime || new Date().toISOString(),
+                file: meta.file ?? {},
+                folder: meta.folder,
+                video: meta.video,
+                image: meta.image,
+              }
+            }
+          } catch {
+            // Fall back to cache-bust refetch if metadata cannot be parsed
+          }
+        }
+
         offset = end
         const pct = Math.round((offset / totalSize) * 100)
         setQueue(prev => prev.map(q => (q.id === item.id ? { ...q, progress: pct } : q)))
       }
 
       setQueue(prev => prev.map(q => (q.id === item.id ? { ...q, status: 'done', progress: 100 } : q)))
-      return true
+      return uploadedItem
     } catch (err: any) {
       const msg = err?.response?.data?.error || err?.message || 'Upload failed.'
       const hint = err?.response?.data?.hint
       setQueue(prev =>
         prev.map(q => (q.id === item.id ? { ...q, status: 'error', error: hint ? `${msg} (${hint})` : msg } : q))
       )
-      return false
+      return null
     }
   }
 
@@ -196,18 +218,18 @@ const UploadModal: FC<UploadModalProps> = ({ isOpen, onClose, currentPath, onUpl
     if (pending.length === 0) return
 
     setIsUploading(true)
-    let successCount = 0
+    const uploadedItems: OdFolderChildren[] = []
 
     for (const item of pending) {
-      const ok = await uploadSingleFile(item)
-      if (ok) successCount += 1
+      const meta = await uploadSingleFile(item)
+      if (meta) uploadedItems.push(meta)
     }
 
     setIsUploading(false)
 
-    if (successCount > 0) {
-      toast.success(`Uploaded ${successCount} file${successCount > 1 ? 's' : ''}`)
-      if (onUploaded) onUploaded()
+    if (uploadedItems.length > 0) {
+      toast.success(`Uploaded ${uploadedItems.length} file${uploadedItems.length > 1 ? 's' : ''}`)
+      if (onUploaded) onUploaded(uploadedItems)
     }
   }
 
@@ -217,14 +239,16 @@ const UploadModal: FC<UploadModalProps> = ({ isOpen, onClose, currentPath, onUpl
 
     setCreatingFolder(true)
     try {
-      await axios.post('/api/upload', {
+      const { data } = await axios.post('/api/upload', {
         action: 'createFolder',
         path: decodedPath,
         folderName: newFolderName.trim(),
       })
       toast.success(`Created folder "${newFolderName.trim()}"`)
       setNewFolderName('')
-      if (onUploaded) onUploaded()
+      if (onUploaded) {
+        onUploaded(data?.folder?.id ? [data.folder as OdFolderChildren] : undefined)
+      }
     } catch (err: any) {
       toast.error(err?.response?.data?.error || 'Failed to create folder.')
     } finally {
