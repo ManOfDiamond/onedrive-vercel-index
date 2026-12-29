@@ -58,6 +58,11 @@ import {
   faThList,
   faHome,
   faLanguage,
+  faUpload,
+  faCloudUploadAlt,
+  faLock,
+  faFolderPlus,
+  faTimes,
 } from '@fortawesome/free-solid-svg-icons'
 import * as Icons from '@fortawesome/free-brands-svg-icons'
 
@@ -117,6 +122,11 @@ library.add(
   faThList,
   faLanguage,
   faPen,
+  faUpload,
+  faCloudUploadAlt,
+  faLock,
+  faFolderPlus,
+  faTimes,
   ...iconList
 )
 
