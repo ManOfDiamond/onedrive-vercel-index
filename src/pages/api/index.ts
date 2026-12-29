@@ -193,6 +193,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // Besides normalizing and making absolute, trailing slashes are trimmed
   const cleanPath = pathPosix.resolve('/', pathPosix.normalize(path)).replace(/\/$/, '')
 
+  // Hide .password files from direct access
+  if (pathPosix.basename(cleanPath).toLowerCase() === '.password') {
+    res.status(404).json({ error: 'File not found.' })
+    return
+  }
+
   // Validate sort param
   if (typeof sort !== 'string') {
     res.status(400).json({ error: 'Sort query invalid.' })
@@ -269,6 +275,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           ...(sort ? { $orderby: sort } : {}),
         },
       })
+
+      // Never expose .password files in folder listings
+      if (Array.isArray(folderData.value)) {
+        folderData.value = folderData.value.filter(
+          (item: { name?: string }) => typeof item?.name !== 'string' || item.name.toLowerCase() !== '.password'
+        )
+      }
 
       // Extract next page token from full @odata.nextLink
       const nextPage = folderData['@odata.nextLink']

@@ -51,7 +51,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           top: siteConfig.maxItems,
         },
       })
-      res.status(200).json(data.value)
+      const filtered = Array.isArray(data.value)
+        ? data.value.filter(
+            (item: { name?: string }) => typeof item?.name !== 'string' || item.name.toLowerCase() !== '.password'
+          )
+        : []
+      res.status(200).json(filtered)
     } catch (error: any) {
       res.status(error?.response?.status ?? 500).json({ error: error?.response?.data ?? 'Internal server error.' })
     }

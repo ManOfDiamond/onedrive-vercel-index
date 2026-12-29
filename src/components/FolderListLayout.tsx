@@ -43,6 +43,8 @@ const FolderListLayout = ({
   folderGenerating,
   handleSelectedPermalink,
   handleFolderDownload,
+  isAdmin,
+  onRename,
   toast,
 }) => {
   const clipboard = useClipboard()
@@ -142,6 +144,15 @@ const FolderListLayout = ({
                   <FontAwesomeIcon icon={['far', 'arrow-alt-circle-down']} />
                 </span>
               )}
+              {isAdmin && c.name.toLowerCase() !== '.password' && (
+                <span
+                  title={t('Rename folder')}
+                  className="cursor-pointer rounded px-1.5 py-1 hover:bg-gray-300 dark:hover:bg-gray-600"
+                  onClick={() => onRename(c)}
+                >
+                  <FontAwesomeIcon icon="pen" />
+                </span>
+              )}
             </div>
           ) : (
             <div className="hidden p-1.5 text-gray-700 dark:text-gray-400 md:flex">
@@ -164,6 +175,15 @@ const FolderListLayout = ({
               >
                 <FontAwesomeIcon icon={['far', 'arrow-alt-circle-down']} />
               </a>
+              {isAdmin && c.name.toLowerCase() !== '.password' && (
+                <span
+                  title={t('Rename file')}
+                  className="cursor-pointer rounded px-1.5 py-1 hover:bg-gray-300 dark:hover:bg-gray-600"
+                  onClick={() => onRename(c)}
+                >
+                  <FontAwesomeIcon icon="pen" />
+                </span>
+              )}
             </div>
           )}
           <div className="hidden p-1.5 text-gray-700 dark:text-gray-400 md:flex">

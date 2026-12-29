@@ -38,7 +38,9 @@ import { PreviewContainer } from './previews/Containers'
 
 import FolderListLayout from './FolderListLayout'
 import FolderGridLayout from './FolderGridLayout'
+import axios from 'axios'
 import UploadModal from './UploadModal'
+import RenameModal from './RenameModal'
 
 // Disabling SSR for some previews
 const EPUBPreview = dynamic(() => import('./previews/EPUBPreview'), {
@@ -154,6 +156,19 @@ const FileListing: FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
   const [totalSelected, setTotalSelected] = useState<0 | 1 | 2>(0)
   const [totalGenerating, setTotalGenerating] = useState<boolean>(false)
   const [uploadOpen, setUploadOpen] = useState<boolean>(false)
+  const [isAdmin, setIsAdmin] = useState<boolean>(false)
+  const [renameItem, setRenameItem] = useState<OdFolderChildren | null>(null)
+
+  const checkAdminStatus = () => {
+    axios
+      .get('/api/auth/status')
+      .then(({ data }) => setIsAdmin(Boolean(data?.authenticated)))
+      .catch(() => setIsAdmin(false))
+  }
+
+  useEffect(() => {
+    checkAdminStatus()
+  }, [])
   const [folderGenerating, setFolderGenerating] = useState<{
     [key: string]: boolean
   }>({})
@@ -199,7 +214,7 @@ const FileListing: FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
 
   if ('folder' in responses[0]) {
     // Expand list of API returns into flattened file data
-    const folderChildren = [].concat(...responses.map(r => r.folder.value)) as OdFolderObject['value']
+    const folderChildren = ([].concat(...responses.map(r => r.folder.value)) as OdFolderObject['value']).filter(c => c.name.toLowerCase() !== '.password')
 
     // Find README.md file to render
     const readmeFile = folderChildren.find(c => c.name.toLowerCase() === 'readme.md')
@@ -341,6 +356,8 @@ const FileListing: FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
       folderGenerating,
       handleSelectedPermalink,
       handleFolderDownload,
+      isAdmin,
+      onRename: (item: OdFolderChildren) => setRenameItem(item),
     }
 
     return (
@@ -349,10 +366,15 @@ const FileListing: FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
 
         <UploadModal
           isOpen={uploadOpen}
-          onClose={() => setUploadOpen(false)}
+          onClose={() => {
+            setUploadOpen(false)
+            checkAdminStatus()
+          }}
           currentPath={path}
           onUploaded={() => mutate()}
         />
+
+        <RenameModal item={renameItem} onClose={() => setRenameItem(null)} onRenamed={() => mutate()} />
 
         <div className="mb-3 flex justify-end px-4 sm:px-0">
           <button
