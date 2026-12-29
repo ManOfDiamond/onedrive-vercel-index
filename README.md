@@ -22,6 +22,31 @@ Showcase, share, preview, and download files inside *your* OneDrive with onedriv
 
 🍌 More importantly, we are pretty (●'◡'●)
 
+## What's different in this fork
+
+This fork keeps the core serverless Next.js + Vercel architecture of [spencerwooo/onedrive-vercel-index](https://github.com/spencerwooo/onedrive-vercel-index) and adds admin file management, faster UI updates, and several security fixes:
+
+| Area | Upstream | This fork |
+| --- | --- | --- |
+| **File uploads & folders** | Read-only index | Login-gated multi-file drag-and-drop uploads + folder creation directly inside the UI |
+| **Large file uploads** | Not supported | Uses Microsoft Graph `createUploadSession` (3.2 MiB chunks directly to OneDrive/SharePoint), bypassing Vercel's 4.5 MB body limit |
+| **File/folder renaming** | Not supported | Admin-only rename modal in both List and Grid views (protects `.password`) |
+| **UI refresh speed** | Full directory reload | Patches only the created/updated item directly into the SWR cache on upload, folder creation, and rename |
+| **`.password` visibility** | Filtered only in client UI | Blocked and stripped server-side across listings, search, raw downloads, item lookups, and thumbnails |
+| **Search on protected folders** | Leaks locked-folder filenames; breaks on SharePoint missing `parentReference.path` | Resolves missing paths server-side, fails closed for unauthorized users, and allows results for admins or unlocked folder tokens |
+| **OAuth token write endpoint** | `POST /api` allows anyone to overwrite Redis tokens | Restricted to initial setup (when no refresh token exists) or authenticated admin sessions |
+| **Security & headers** | Basic CORS/cache headers, raw Graph errors returned | `HttpOnly` + `SameSite=Strict` HMAC-SHA256 cookies, same-origin CSRF checks, login throttling, strict item ID validation, `nosniff`, and security headers |
+| **Protected file caching** | `raw.ts` proxy overwrites `Cache-Control` with public `s-maxage=60` | Forces `no-store` for protected proxied files and admin sessions while keeping edge caching for public visitors |
+| **Newer Node.js builds** | `VideoPreview` (`plyr`) crashes SSR during `next build` | Loads `VideoPreview` dynamically with `ssr: false` |
+
+### Admin feature setup
+
+1. Add these environment variables in Vercel (or `.env.local`), also listed in `.env.example`:
+   - `UPLOAD_USERNAME` - admin login username
+   - `UPLOAD_PASSWORD` - admin login password
+   - `SESSION_SECRET` - random secret used to sign the 7-day `HttpOnly` session cookie (e.g., `openssl rand -hex 32`)
+2. Complete `/onedrive-vercel-index-oauth/step-1` once with the updated `files.readwrite.all` scope so your stored refresh token can write to your drive.
+
 ## Quick start
 
 🚀 Quick start: [Getting started](https://ovi.swo.moe/docs/getting-started).
