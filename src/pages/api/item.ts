@@ -7,16 +7,24 @@ import siteConfig from '../../../config/site.config'
 
 const SAFE_ITEM_ID = /^[a-zA-Z0-9!_-]+$/
 
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
+}
+
 function isUnderProtectedRoute(parentPath: string, itemName: string): boolean {
-  const marker = '/root:'
-  const idx = parentPath.indexOf(marker)
-  const relParent = idx >= 0 ? parentPath.slice(idx + marker.length) : parentPath
+  const decodedParent = safeDecode(parentPath)
+  const markerIdx = decodedParent.toLowerCase().indexOf('/root:')
+  const relParent = markerIdx >= 0 ? decodedParent.slice(markerIdx + '/root:'.length) : decodedParent
   const baseDir = (siteConfig.baseDirectory || '/').replace(/\/$/, '')
   const stripped =
     baseDir && relParent.toLowerCase().startsWith(baseDir.toLowerCase())
       ? relParent.slice(baseDir.length)
       : relParent
-  const fullRelPath = `${stripped}/${itemName}`.replace(/\/+/g, '/')
+  const fullRelPath = `${stripped}/${safeDecode(itemName)}`.replace(/\/+/g, '/')
   return getAuthTokenPath(fullRelPath) !== ''
 }
 
