@@ -8,7 +8,7 @@ import toast from 'react-hot-toast'
 interface RenameModalProps {
   item: OdFolderChildren | null
   onClose: () => void
-  onRenamed: () => void
+  onRenamed: (itemId: string, newName: string) => void
 }
 
 const RenameModal: FC<RenameModalProps> = ({ item, onClose, onRenamed }) => {
@@ -62,7 +62,7 @@ const RenameModal: FC<RenameModalProps> = ({ item, onClose, onRenamed }) => {
         newName: trimmed,
       })
       toast.success(`Renamed to "${trimmed}"`)
-      onRenamed()
+      onRenamed(item.id, trimmed)
       onClose()
     } catch (err: any) {
       const msg = err?.response?.data?.error || 'Failed to rename item.'

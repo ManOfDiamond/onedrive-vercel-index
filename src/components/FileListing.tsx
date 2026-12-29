@@ -156,13 +156,20 @@ const FileListing: FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
   const [totalSelected, setTotalSelected] = useState<0 | 1 | 2>(0)
   const [totalGenerating, setTotalGenerating] = useState<boolean>(false)
   const [uploadOpen, setUploadOpen] = useState<boolean>(false)
+  const [cacheBust, setCacheBust] = useState<number>(0)
   const [isAdmin, setIsAdmin] = useState<boolean>(false)
   const [renameItem, setRenameItem] = useState<OdFolderChildren | null>(null)
 
   const checkAdminStatus = () => {
     axios
       .get('/api/auth/status')
-      .then(({ data }) => setIsAdmin(Boolean(data?.authenticated)))
+      .then(({ data }) => {
+        const authed = Boolean(data?.authenticated)
+        setIsAdmin(authed)
+        if (authed) {
+          setCacheBust(prev => (prev === 0 ? Date.now() : prev))
+        }
+      })
       .catch(() => setIsAdmin(false))
   }
 
@@ -181,7 +188,7 @@ const FileListing: FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
 
   const path = queryToPath(query)
 
-  const { data, error, size, setSize, mutate } = useProtectedSWRInfinite(path)
+  const { data, error, size, setSize, mutate } = useProtectedSWRInfinite(path, cacheBust)
 
   if (error) {
     // If error includes 403 which means the user has not completed initial setup, redirect to OAuth page
@@ -371,10 +378,34 @@ const FileListing: FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
             checkAdminStatus()
           }}
           currentPath={path}
-          onUploaded={() => mutate()}
+          onUploaded={() => setCacheBust(Date.now())}
         />
 
-        <RenameModal item={renameItem} onClose={() => setRenameItem(null)} onRenamed={() => mutate()} />
+        <RenameModal
+          item={renameItem}
+          onClose={() => setRenameItem(null)}
+          onRenamed={(itemId, newName) => {
+            mutate(
+              pages => {
+                if (!pages) return pages
+                return pages.map(page => {
+                  if (!page?.folder?.value) return page
+                  return {
+                    ...page,
+                    folder: {
+                      ...page.folder,
+                      value: page.folder.value.map((child: OdFolderChildren) =>
+                        child.id === itemId ? { ...child, name: newName } : child
+                      ),
+                    },
+                  }
+                })
+              },
+              { revalidate: false }
+            )
+            setCacheBust(Date.now())
+          }}
+        />
 
         <div className="mb-3 flex justify-end px-4 sm:px-0">
           <button
