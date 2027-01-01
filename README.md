@@ -37,6 +37,7 @@ This fork keeps the core serverless Next.js + Vercel architecture of [spencerwoo
 | **OAuth token write endpoint** | `POST /api` allows anyone to overwrite Redis tokens | Restricted to initial setup (when no refresh token exists) or authenticated admin sessions |
 | **Security & headers** | Basic CORS/cache headers, raw Graph errors returned | `HttpOnly` + `SameSite=Strict` HMAC-SHA256 cookies, same-origin CSRF checks, login throttling, strict item ID validation, `nosniff`, and security headers |
 | **Protected file caching** | `raw.ts` proxy overwrites `Cache-Control` with public `s-maxage=60` | Forces `no-store` for protected proxied files and admin sessions while keeping edge caching for public visitors |
+| **Concurrent video playback** | Every Range chunk/seek re-hits `/api/raw` (and Graph API); Plyr tears down on re-render | Resolves the direct CDN URL once (`?urlOnly=1`), streams straight from Microsoft CDN, memoizes Plyr, and cleans up subtitles/FLV |
 | **Newer Node.js builds** | `VideoPreview` (`plyr`) crashes SSR during `next build` | Loads `VideoPreview` dynamically with `ssr: false` |
 
 ### Admin feature setup

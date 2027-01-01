@@ -28,7 +28,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return
   }
 
-  const { path = '/', odpt = '', proxy = false } = req.query
+  const { path = '/', odpt = '', proxy = false, urlOnly = '' } = req.query
 
   // Sometimes the path parameter is defaulted to '[...path]' which we need to handle
   if (path === '[...path]') {
@@ -60,7 +60,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // If message is empty, then the path is not protected.
   // Conversely, protected routes are not allowed to serve from cache.
   if (message !== '') {
-    res.setHeader('Cache-Control', 'no-cache')
+    res.setHeader('Cache-Control', 'no-store')
+  } else {
+    res.setHeader('Cache-Control', cacheControlHeader)
   }
 
   await runCorsMiddleware(req, res)
@@ -76,9 +78,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     })
 
     if ('@microsoft.graph.downloadUrl' in data) {
+      const downloadUrl = data['@microsoft.graph.downloadUrl'] as string
+
+      // Return the direct SharePoint/OneDrive CDN URL so video players send Range requests
+      // straight to Microsoft CDN instead of hitting /api/raw (and Graph API) on every seek/chunk.
+      if (urlOnly === '1' || urlOnly === 'true') {
+        res.status(200).json({ url: downloadUrl })
+        return
+      }
+
       // Only proxy raw file content response for files up to 4MB
       if (proxy && 'size' in data && data['size'] < 4194304) {
-        const { headers, data: stream } = await axios.get(data['@microsoft.graph.downloadUrl'] as string, {
+        const { headers, data: stream } = await axios.get(downloadUrl, {
           responseType: 'stream',
         })
         headers['Cache-Control'] = message !== '' ? 'no-store' : cacheControlHeader
@@ -87,14 +98,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         res.writeHead(200, headers as AxiosResponseHeaders)
         stream.pipe(res)
       } else {
-        res.redirect(data['@microsoft.graph.downloadUrl'])
+        res.redirect(302, downloadUrl)
       }
     } else {
       res.status(404).json({ error: 'No download url found.' })
     }
     return
   } catch (error: any) {
-    res.status(error?.response?.status ?? 500).json({ error: error?.response?.data ?? 'Internal server error.' })
+    res.status(error?.response?.status ?? 500).json({ error: 'Failed to fetch raw file.' })
     return
   }
 }
